@@ -35,7 +35,8 @@ console.log('Russian search regression checks passed over', items.length, 'produ
 
 // Grocery and general goods are two sources, not two incompatible search UIs.
 // Check real filtering and ensure we never substitute a store homepage for a product.
-const relevanceStart = inline.indexOf('function foodRelevant(');
+// Include the storefront's fish-cut predicate used by foodRelevant.
+const relevanceStart = inline.indexOf('function genuineFishCut(');
 const relevanceEnd = inline.indexOf('function productLabel(', relevanceStart);
 if (relevanceStart < 0 || relevanceEnd <= relevanceStart) throw new Error('Food relevancy function missing');
 const {foodRelevant} = new Function(
