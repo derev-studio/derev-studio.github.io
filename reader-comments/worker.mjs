@@ -1,18 +1,77 @@
-const CSS = "*{box-sizing:border-box}html{color-scheme:light}body{margin:0;background:#faf7ef;color:#2b3935;font:16px/1.55 system-ui,sans-serif}main{max-width:780px;margin:auto;padding:20px}h2{font:normal 28px Georgia,serif;margin:0 0 10px}p{margin:0 0 12px}label{display:block;margin:12px 0 5px}input,textarea,select,button{font:inherit;padding:10px;border:1px solid #a7b8ae;border-radius:9px}input:not([type=hidden]),textarea,select{width:100%;background:white;color:#22332b}textarea{resize:vertical;min-height:110px}button{background:#32615c;color:white;cursor:pointer}button:disabled{opacity:.5;cursor:default}.card{padding:14px;border:1px solid #d6dcd3;border-radius:12px;margin:12px 0;background:white;overflow-wrap:anywhere;white-space:pre-wrap}.muted{font-size:14px;color:#52645b}.trap{position:absolute;left:-10000px}.reply{border-left:3px solid #32615c;padding-left:12px;margin-top:12px}.actions{display:flex;gap:8px;flex-wrap:wrap}.danger{background:#8b3535}#notice{min-height:24px}.rating{color:#8d5c12}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #a6792b}";
+const CSS = "*{box-sizing:border-box}html{color-scheme:light}body{margin:0;background:#faf7ef;color:#2b3935;font:16px/1.55 system-ui,sans-serif}main{max-width:780px;margin:auto;padding:20px}h2{font:normal 28px Georgia,serif;margin:0 0 10px}p{margin:0 0 12px}label{display:block;margin:12px 0 5px}input,textarea,select,button{font:inherit;padding:10px;border:1px solid #a7b8ae;border-radius:9px}input:not([type=hidden]),textarea,select{width:100%;background:white;color:#22332b}textarea{resize:vertical;min-height:110px}button{background:#32615c;color:white;cursor:pointer}button:disabled{opacity:.5;cursor:default}.reader-reply{margin-left:12px}.actions a{padding:6px 0}.card{padding:14px;border:1px solid #d6dcd3;border-radius:12px;margin:12px 0;background:white;overflow-wrap:anywhere;white-space:pre-wrap}.muted{font-size:14px;color:#52645b}.trap{position:absolute;left:-10000px}.reply{border-left:3px solid #32615c;padding-left:12px;margin-top:12px}.actions{display:flex;gap:8px;flex-wrap:wrap}.danger{background:#8b3535}#notice{min-height:24px}.rating{color:#8d5c12}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #a6792b}";
 function clean(s,max){return typeof s==="string"&&s.length<=max*4?s.normalize("NFKC").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g,"").trim().slice(0,max+1):""}
 
 function validate(v,works){if(!v||typeof v!=="object")return null;const work=clean(v.work,200),name=clean(v.name,60)||"Читатель",body=clean(v.body,1500),id=clean(v.id,36),rating=v.rating;if(!works.has(work)||name.length>60||body.length<3||body.length>1500||!Number.isInteger(rating)||rating<0||rating>5||v.website||!(/^[a-f0-9-]{36}$/i.test(id))||/(https?:\/\/|www\.|[^\s@]+@[^\s@]+\.[^\s@]+)/i.test(body+" "+name))return null;return {work,name,body,id,rating}}
 
+const missingThreadSchema=e=>/no such column: (?:\w+\.)?(?:parent_id|edit_hash|revision)\b/i.test(String(e?.message||e));
+const uuid=s=>typeof s==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(s);
+async function proofHash(proof,work,id){
+ const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("empire-reader-edit:v1:"+work+":"+id+":"+proof));
+ return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+}
+
 function widgetClient(){
-const q=s=>document.querySelector(s), root=q("main"), work=root.dataset.work, notice=q("#notice"), list=q("#reviews"), submit=q("#submit"), form=q("form");let widget,token="",id=crypto.randomUUID(),busy=false;
-const say=s=>notice.textContent=s;
-function add(parent,tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;parent.append(e);return e}
-async function load(){try{const r=await fetch("/api/reviews?work="+encodeURIComponent(work),{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();list.replaceChildren();if(!d.reviews.length)add(list,"p","Пока нет опубликованных отзывов. Станьте первым читателем, который поделится впечатлениями.","muted");for(const c of d.reviews){const card=add(list,"article","","card");add(card,"strong",c.name);if(c.rating)add(card,"div","★".repeat(c.rating)+"☆".repeat(5-c.rating),"rating");add(card,"p",c.body);if(c.reply)add(card,"div","Ответ автора: "+c.reply,"reply")} }catch{list.textContent="Отзывы временно недоступны."}}
-function update(){submit.disabled=busy||!token}
-function init(){if(!window.turnstile){say("Защита от спама не загрузилась. Обновите страницу.");return}widget=turnstile.render("#challenge",{sitekey:root.dataset.sitekey,action:"review",callback:t=>{token=t;update()}, "expired-callback":()=>{token="";update()},"error-callback":()=>{token="";update();say("Не удалось проверить защиту от спама.")}})}
-window.addEventListener("load",init,{once:true});if(document.readyState==="complete")init();
-form.addEventListener("submit",async e=>{e.preventDefault();if(busy||!token)return;busy=true;update();say("Отправляем…");try{const r=await fetch("/api/reviews",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({work,id,name:q("#name").value,body:q("#body").value,rating:Number(q("#rating").value),website:q("#website").value,token})});const d=await r.json();if(!r.ok){say(d.error||"Не удалось отправить отзыв.");return}say(d.status==="approved"?"Спасибо! Ваш отзыв опубликован.":d.status==="rejected"?"Отзыв не опубликован: пожалуйста, соблюдайте правила общения.":"Отзыв сохранён для дополнительной проверки.");form.reset();id=crypto.randomUUID();await load()}catch{say("Связь прервана. Повторите отправку — дубликат не будет создан.")}finally{busy=false;token="";if(widget!==undefined)turnstile.reset(widget);update()}});
-load()
+ const q=s=>document.querySelector(s),root=q("main"),work=root.dataset.work,notice=q("#notice"),list=q("#reviews"),submit=q("#submit"),form=q("form"),composer=q("#composer"),heading=q("#compose-title"),cancel=q("#cancel-mode"),draft=q("#body"),name=q("#name"),rating=q("#rating");
+ const standalone=window.top===window.self;
+ const stored=id=>"empire-comments:v3:"+work+":"+id;
+ const url=location.pathname+"?work="+encodeURIComponent(work);
+ let widget,token="",attempt=null,busy=false,mode={op:"create"},storageOK=false,initial=true,ready=false;
+ const say=s=>notice.textContent=s;
+ function add(parent,tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;parent.append(e);return e}
+ function openAt(here,entry){const link=add(here,"a","Ответить");link.href=url+"#reply-"+entry.id;link.target="_blank";link.rel="noopener"}
+ function proof(id){try{return localStorage.getItem(stored(id))}catch{return null}}
+ function newAttempt(){return {id:crypto.randomUUID(),proof:Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("")}}
+ function switchMode(next,focus=true){
+  if(busy)return;
+  if(focus&&draft.value.trim()&&!window.confirm("Заменить текущий черновик?"))return;
+  mode=next;attempt=null;form.reset();say("");
+  q("#name-field").hidden=next.op==="edit";
+  q("#rating-field").hidden=next.op==="edit"||!!next.parentId;
+  cancel.hidden=next.op==="create"&&!next.parentId;
+  heading.textContent=next.op==="edit"?"Редактировать свой текст":next.parentId?"Ответить на комментарий":"Поделитесь впечатлениями";
+  submit.textContent=next.op==="edit"?"Сохранить изменения":next.parentId?"Отправить ответ":"Отправить отзыв";
+  if(next.op==="edit")draft.value=next.entry.body;
+  if(focus){composer.scrollIntoView({block:"start"});draft.focus()}
+ }
+ async function load(){try{
+  const r=await fetch("/api/reviews?work="+encodeURIComponent(work),{cache:"no-store"});if(!r.ok)throw Error();const d=await r.json();list.replaceChildren();ready=d.threadsEnabled!==false;update();if(!ready&&standalone)say("Отправка пока недоступна. Опубликованные отзывы можно читать.");
+  if(!d.reviews.length)add(list,"p","Пока нет опубликованных отзывов. Станьте первым читателем, который поделится впечатлениями.","muted");
+  function show(host,c,parent){
+   const card=add(host,parent?"div":"article","",parent?"reply reader-reply":"card");
+   add(card,"strong",c.name);if(c.rating)add(card,"div","★".repeat(c.rating)+"☆".repeat(5-c.rating),"rating");add(card,"p",c.body);if(c.reply)add(card,"div","Ответ автора: "+c.reply,"reply");
+   const actions=add(card,"div","","actions");
+   if(!parent&&ready){if(!standalone)openAt(actions,c);else if(storageOK){const b=add(actions,"button","Ответить");b.type="button";b.onclick=()=>switchMode({op:"create",parentId:c.id})}}
+   if(ready&&standalone&&storageOK&&proof(c.id)){const b=add(actions,"button","Редактировать");b.type="button";b.onclick=()=>switchMode({op:"edit",entry:c})}
+   return card;
+  }
+  for(const c of d.reviews){const card=show(list,c,false);if((c.replies||[]).length===20)add(card,"p","Показаны последние 20 ответов.","muted");for(const reply of c.replies||[])show(card,reply,true)}
+  if(initial&&ready&&standalone&&storageOK&&location.hash.startsWith("#reply-")){const p=d.reviews.find(c=>c.id===location.hash.slice(7));if(p)switchMode({op:"create",parentId:p.id})}
+  initial=false;
+ }catch{list.textContent="Отзывы временно недоступны."}}
+ function update(){submit.disabled=busy||!token||!storageOK||!ready;cancel.disabled=busy}
+ if(!standalone){composer.hidden=true;q("#open-discussion").hidden=false;q("#open-discussion a").href=url}
+ else {
+  try{const probe=stored("probe");localStorage.setItem(probe,"1");localStorage.removeItem(probe);storageOK=true}catch{say("Браузер не позволяет сохранить право на редактирование. Разрешите хранение данных сайта и обновите страницу.")}
+  cancel.onclick=()=>switchMode({op:"create"},false);
+  function init(){if(!storageOK||widget!==undefined)return;if(!window.turnstile){say("Защита от спама не загрузилась. Обновите страницу.");return}try{widget=turnstile.render("#challenge",{sitekey:root.dataset.sitekey,action:"review",callback:t=>{token=t;update()}, "expired-callback":()=>{token="";update()},"error-callback":()=>{token="";update();say("Не удалось проверить защиту от спама. Попробуйте обновить страницу.")}})}catch{say("Защита от спама недоступна. Попробуйте обновить страницу.")}}
+  if(document.readyState==="complete")init();else window.addEventListener("load",init,{once:true});
+  form.addEventListener("submit",async e=>{
+   e.preventDefault();if(busy||!token||!storageOK||!ready)return;
+   const {op,entry,parentId}=mode;
+   busy=true;update();say("Отправляем…");
+   try{
+    if(op==="create"&&!attempt){attempt=newAttempt();try{localStorage.setItem(stored(attempt.id),attempt.proof)}catch{attempt=null;throw Error("Браузер не смог сохранить ключ редактирования.")}}
+    const data=op==="edit"?{op,work,id:entry.id,revision:entry.revision,body:draft.value,proof:proof(entry.id)}:{op,work,id:attempt.id,proof:attempt.proof,name:name.value,body:draft.value,rating:parentId?0:Number(rating.value),parentId:parentId||null};
+    const r=await fetch("/api/reviews",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...data,website:q("#website").value,token})});const d=await r.json();
+    if(!r.ok){say(d.error||"Не удалось сохранить текст.");return}
+    busy=false;switchMode({op:"create"},false);
+    say(d.status==="approved"?"Готово. Текст опубликован.":d.status==="rejected"?"Текст не опубликован. Пожалуйста, соблюдайте правила общения.":"Текст отправлен на дополнительную проверку.");
+    await load();
+   }catch(e){say(e.message==="Браузер не смог сохранить ключ редактирования."?e.message:"Связь прервана. Повторите отправку в этом окне: дубликат не будет создан.")}
+   finally{busy=false;token="";if(widget!==undefined)turnstile.reset(widget);update()}
+  });
+ }
+ load();
 }
 
 function adminClient(){
@@ -29,7 +88,7 @@ logout.onclick=async()=>{await sdk.signOut(auth);list.replaceChildren()};
 }catch{say("Не удалось загрузить авторизацию Google. Обновите страницу.")}}
 async function api(path,data){if(!auth?.currentUser)throw Error("Войдите через Google");const headers={"Authorization":"Bearer "+await auth.currentUser.getIdToken(),"Content-Type":"application/json"};const r=await fetch(path,{method:data?"POST":"GET",headers,body:data?JSON.stringify(data):undefined,cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка");return d}
 function add(parent,tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;parent.append(e);return e}
-async function load(){list.replaceChildren();say("Загрузка…");try{const d=await api("/api/admin?status="+q("#status").value);say("Записей: "+d.reviews.length);for(const c of d.reviews){const card=add(list,"article","","card");add(card,"strong",c.work+" · "+c.name+" · "+c.status);add(card,"div",new Date(c.created_at).toLocaleString("ru-RU",{timeZone:"Asia/Jerusalem"}),"muted");add(card,"p",c.body);if(c.rating)add(card,"p","Оценка: "+c.rating+"/5");const reply=add(card,"textarea","");reply.value=c.reply||"";reply.maxLength=1500;reply.placeholder="Ответ автора (необязательно)";reply.setAttribute("aria-label","Ответ автора");const actions=add(card,"div","","actions");for(const [action,title] of [["approve","Опубликовать"],["reject","Скрыть / отклонить"]]){const b=add(actions,"button",title,action==="reject"?"danger":"");b.onclick=async()=>{b.disabled=true;try{await api("/api/moderate",{id:c.id,action,reply:reply.value});await load()}catch(e){say(e.message);b.disabled=false}}}}}catch(e){say(e.message)}}
+async function load(){list.replaceChildren();say("Загрузка…");try{const d=await api("/api/admin?status="+q("#status").value);say("Записей: "+d.reviews.length);for(const c of d.reviews){const card=add(list,"article","","card");add(card,"strong",c.work+" · "+c.name+" · "+c.status+(c.parent_id?" · ответ читателя":""));add(card,"div",new Date(c.created_at).toLocaleString("ru-RU",{timeZone:"Asia/Jerusalem"}),"muted");add(card,"p",c.body);if(c.rating)add(card,"p","Оценка: "+c.rating+"/5");const reply=add(card,"textarea","");reply.value=c.reply||"";reply.maxLength=1500;reply.placeholder="Ответ автора (необязательно)";reply.setAttribute("aria-label","Ответ автора");const actions=add(card,"div","","actions");for(const [action,title] of [["approve","Опубликовать"],["reject","Скрыть / отклонить"]]){const b=add(actions,"button",title,action==="reject"?"danger":"");b.onclick=async()=>{b.disabled=true;try{await api("/api/moderate",{id:c.id,action,reply:reply.value});await load()}catch(e){say(e.message);b.disabled=false}}}}}catch(e){say(e.message)}}
 q("#status").onchange=load;init()
 }
 
@@ -75,11 +134,61 @@ try{
 if(method==="GET"&&path==="/style.css")return send(CSS,200,"text/css; charset=utf-8");
 if(method==="GET"&&path==="/widget.js")return send("("+widgetClient.toString()+")();",200,"application/javascript; charset=utf-8");
 if(method==="GET"&&path==="/admin.js")return send("("+adminClient.toString()+")();",200,"application/javascript; charset=utf-8");
-if(method==="GET"&&path==="/widget"){const w=u.searchParams.get("work")||"";if(!works.has(w))return send("Произведение не найдено",404);if(!env.TURNSTILE_SITE_KEY||!env.DB)return send("Отзывы пока не подключены.",503);return page("Отзывы читателей",'<main data-work="'+safe(w)+'" data-sitekey="'+safe(env.TURNSTILE_SITE_KEY)+'"><h2>Отзывы читателей</h2><div id="reviews" aria-live="polite"></div><hr><h2>Поделитесь впечатлениями</h2><p class="muted">Без регистрации и электронной почты. Корректные отзывы публикуются автоматически. Оскорбления, угрозы и спам не допускаются; спорные отзывы могут быть задержаны. Уважительная критика приветствуется. Не указывайте личные данные и ссылки.</p><form><label for="name">Имя или псевдоним (необязательно)</label><input id="name" maxlength="60" autocomplete="off" placeholder="Читатель"><label for="rating">Оценка (необязательно)</label><select id="rating"><option value="0">Без оценки</option><option value="5">5 — Отлично</option><option value="4">4 — Хорошо</option><option value="3">3 — Неплохо</option><option value="2">2 — Не понравилось</option><option value="1">1 — Совсем не понравилось</option></select><label for="body">Ваш отзыв</label><textarea id="body" minlength="3" maxlength="1500" required placeholder="Что вы думаете о произведении?"></textarea><div class="trap" aria-hidden="true"><label for="website">Не заполнять</label><input id="website" tabindex="-1" autocomplete="off"></div><div id="challenge"></div><button id="submit" disabled>Отправить отзыв</button><p id="notice" role="status"></p></form></main>',"widget.js",true)}
+if(method==="GET"&&path==="/widget"){const w=u.searchParams.get("work")||"";if(!works.has(w))return send("Произведение не найдено",404);if(!env.TURNSTILE_SITE_KEY||!env.DB)return send("Отзывы пока не подключены.",503);return page("Отзывы читателей",'<main data-work="'+safe(w)+'" data-sitekey="'+safe(env.TURNSTILE_SITE_KEY)+'"><h2>Отзывы читателей</h2><div id="reviews" aria-live="polite"></div><hr><p id="open-discussion" hidden><a href="/widget?work='+safe(encodeURIComponent(w))+'" target="_blank" rel="noopener">Открыть обсуждение, чтобы написать или отредактировать свой текст</a></p><section id="composer"><h2 id="compose-title">Поделитесь впечатлениями</h2><p class="muted">Без регистрации и электронной почты. Корректные отзывы публикуются автоматически. Оскорбления, угрозы и спам не допускаются; спорные отзывы могут быть задержаны. Уважительная критика приветствуется. Не указывайте личные данные и ссылки. Свой опубликованный текст можно менять в этом же браузере, пока сохранены данные сайта. Текст проходит автоматическую проверку, а защита от спама обрабатывает сетевые данные.</p><form><div id="name-field"><label for="name">Имя или псевдоним (необязательно)</label><input id="name" maxlength="60" autocomplete="off" placeholder="Читатель"></div><div id="rating-field"><label for="rating">Оценка (необязательно)</label><select id="rating"><option value="0">Без оценки</option><option value="5">5 — Отлично</option><option value="4">4 — Хорошо</option><option value="3">3 — Неплохо</option><option value="2">2 — Не понравилось</option><option value="1">1 — Совсем не понравилось</option></select></div><label for="body">Ваш отзыв</label><textarea id="body" minlength="3" maxlength="1500" required placeholder="Что вы думаете о произведении?"></textarea><div class="trap" aria-hidden="true"><label for="website">Не заполнять</label><input id="website" tabindex="-1" autocomplete="off"></div><div id="challenge"></div><button id="submit" disabled>Отправить отзыв</button> <button id="cancel-mode" type="button" hidden>Отмена</button><p id="notice" role="status"></p></form></section></main>',"widget.js",true)}
 if(method==="GET"&&path==="/admin")return page("Модерация отзывов",'<main><h2>Отзывы — кабинет автора</h2><button id="login" disabled>Войти через Google</button> <button id="logout" hidden>Выйти</button><div id="filters" hidden><label for="status">Статус</label><select id="status"><option value="all">Все отзывы</option><option value="pending">На проверке</option><option value="approved">Опубликованные</option><option value="rejected">Отклонённые</option></select></div><p id="notice" role="status"></p><div id="reviews"></div></main>',"admin.js");
-if(method==="GET"&&path==="/api/reviews"){const w=u.searchParams.get("work")||"";if(!works.has(w))return err("Произведение не найдено",404);const r=await env.DB.prepare("SELECT name,body,rating,reply,created_at FROM reviews WHERE work=? AND status='approved' ORDER BY created_at DESC LIMIT 100").bind(w).all();return json({reviews:r.results||[]})}
-if(method==="POST"&&path==="/api/reviews"){if(request.headers.get("Origin")!==u.origin)return err("Недопустимый источник",403);if(!env.TURNSTILE_SECRET||!env.RATE_LIMITER||!env.DB)return err("Отзывы пока не подключены",503);const ip=request.headers.get("CF-Connecting-IP");if(!ip)return err("Проверка недоступна",503);const lim=await env.RATE_LIMITER.limit({key:"review:"+ip});if(!lim.success)return err("Слишком много попыток. Попробуйте позже.",429);let v;try{v=await body()}catch{return err("Неверный формат отзыва")}const c=validate(v,works);if(!c||typeof v.token!=="string"||v.token.length>2048||!v.token)return err("Проверьте текст и защиту от спама. Ссылки и адреса почты не допускаются.");const verification=await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify",{method:"POST",body:new URLSearchParams({secret:env.TURNSTILE_SECRET,response:v.token,remoteip:ip})});if(!verification.ok)return err("Проверка недоступна",503);const result=await verification.json();if(!result.success||result.hostname!==u.hostname||result.action!=="review")return err("Проверка от спама не пройдена",403);const previous=await env.DB.prepare("SELECT status FROM reviews WHERE id=? AND work=?").bind(c.id,c.work).first();if(previous)return json({status:previous.status});const status=await moderation(c,env);await env.DB.prepare("INSERT INTO reviews(id,work,name,body,rating,status,created_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING").bind(c.id,c.work,c.name,c.body,c.rating,status,new Date().toISOString()).run();const stored=await env.DB.prepare("SELECT status FROM reviews WHERE id=? AND work=?").bind(c.id,c.work).first();return json({status:stored?.status||"pending"},202)}
-if(path==="/api/admin"&&method==="GET"){if(!await isAdmin())return err("Вход разрешён только владельцу кабинета через Google",401);const s=u.searchParams.get("status");if(!["all","pending","approved","rejected"].includes(s))return err("Неверный статус");const r=s==="all"?await env.DB.prepare("SELECT id,work,name,body,rating,status,reply,created_at FROM reviews ORDER BY created_at DESC LIMIT 100").all():await env.DB.prepare("SELECT id,work,name,body,rating,status,reply,created_at FROM reviews WHERE status=? ORDER BY created_at DESC LIMIT 100").bind(s).all();return json({reviews:r.results||[]})}
+ if(method==="GET"&&path==="/api/reviews"){
+  const w=u.searchParams.get("work")||"";if(!works.has(w))return err("Произведение не найдено",404);
+  let rows;try{rows=await env.DB.prepare("WITH roots AS (SELECT id,name,body,rating,reply,created_at,revision FROM reviews WHERE work=? AND status='approved' AND parent_id IS NULL ORDER BY created_at DESC,id DESC LIMIT 100), children AS (SELECT c.id,c.name,c.body,c.rating,c.reply,c.created_at,c.revision,c.parent_id,ROW_NUMBER() OVER (PARTITION BY c.parent_id ORDER BY c.created_at DESC,c.id DESC) AS rn FROM reviews c JOIN roots r ON c.parent_id=r.id WHERE c.work=? AND c.status='approved') SELECT id,name,body,rating,reply,created_at,revision,NULL AS parent_id FROM roots UNION ALL SELECT id,name,body,rating,reply,created_at,revision,parent_id FROM children WHERE rn<=20 ORDER BY created_at DESC,id DESC").bind(w,w).all();}
+  catch(e){if(!missingThreadSchema(e))throw e;const legacy=await env.DB.prepare("SELECT name,body,rating,reply,created_at FROM reviews WHERE work=? AND status='approved' ORDER BY created_at DESC LIMIT 100").bind(w).all();return json({reviews:legacy.results||[],threadsEnabled:false})}
+  const roots=new Map(),children=[];
+  for(const {parent_id,...c} of rows.results||[]){if(parent_id)children.push({parent_id,...c});else roots.set(c.id,{...c,replies:[]})}
+  for(const {parent_id,...c} of children.reverse())roots.get(parent_id)?.replies.push(c);
+  return json({reviews:[...roots.values()]});
+ }
+ if(method==="POST"&&path==="/api/reviews"){
+  if(request.headers.get("Origin")!==u.origin)return err("Недопустимый источник",403);
+  if(!env.TURNSTILE_SECRET||!env.RATE_LIMITER||!env.DB)return err("Отзывы пока не подключены",503);
+  const ip=request.headers.get("CF-Connecting-IP");if(!ip)return err("Проверка недоступна",503);
+  const lim=await env.RATE_LIMITER.limit({key:"review:"+ip});
+  if(!lim.success)return err("Слишком много попыток. Попробуйте позже.",429);
+  let v;try{v=await body()}catch{return err("Неверный формат отзыва")}
+  if(!v||typeof v!=="object"||!["create","edit"].includes(v.op)||!uuid(v.id)||!works.has(v.work)||typeof v.proof!=="string"||!/^[a-f0-9]{64}$/.test(v.proof)||v.website||typeof v.token!=="string"||v.token.length>2048||!v.token)return err("Проверьте текст и защиту от спама.");
+  const editing=v.op==="edit";
+  const parent=v.parentId??null;
+  if(!editing&&parent!==null&&(!uuid(parent)||parent===v.id||v.rating!==0))return err("Неверный ответ на комментарий.");
+  if(editing&&(!Number.isSafeInteger(v.revision)||v.revision<0||parent!==null))return err("Неверная версия текста.");
+  const existing=editing?await env.DB.prepare("SELECT id,work,name,body,rating,status,parent_id,edit_hash,revision FROM reviews WHERE id=? AND work=?").bind(v.id,v.work).first():null;
+  const own=await proofHash(v.proof,v.work,v.id);
+  if(editing&&(!existing||!existing.edit_hash||existing.edit_hash!==own))return err("Редактирование доступно только автору с сохранённым ключом.",403);
+  const c=validate(editing?{...v,name:existing.name,rating:existing.rating}:v,works);
+  if(!c)return err("Проверьте текст. Ссылки и адреса почты не допускаются.");
+  const verification=await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify",{method:"POST",body:new URLSearchParams({secret:env.TURNSTILE_SECRET,response:v.token,remoteip:ip})});
+  if(!verification.ok)return err("Проверка недоступна",503);
+  const result=await verification.json();
+  if(!result.success||result.hostname!==u.hostname||result.action!=="review")return err("Проверка от спама не пройдена",403);
+  if(editing){
+   if(existing.revision===v.revision+1&&existing.body===c.body)return json({status:existing.status});
+   if(existing.revision!==v.revision)return err("Текст уже изменён. Скопируйте свой черновик, обновите страницу и проверьте сохранённую версию.",409);
+   if(existing.status!=="approved")return err("Этот текст сейчас не опубликован. Пожалуйста, дождитесь проверки автора сайта.",409);
+   if(existing.body===c.body)return json({status:existing.status});
+   if(existing.parent_id&&!await env.DB.prepare("SELECT id FROM reviews WHERE id=? AND work=? AND status='approved' AND parent_id IS NULL").bind(existing.parent_id,c.work).first())return err("Исходный комментарий больше не опубликован.",404);
+   const status=await moderation(c,env);
+   if(status==="rejected")return err("Изменение не прошло проверку. Прежний текст не изменён.",422);
+   const updated=await env.DB.prepare("UPDATE reviews AS target SET body=?,status=?,revision=revision+1 WHERE id=? AND work=? AND edit_hash=? AND revision=? AND status='approved' AND (parent_id IS NULL OR EXISTS (SELECT 1 FROM reviews p WHERE p.id=target.parent_id AND p.work=target.work AND p.parent_id IS NULL AND p.status='approved'))").bind(c.body,status,c.id,c.work,own,v.revision).run();
+   if(!updated.meta?.changes)return err("Текст больше недоступен или уже изменён. Обновите страницу.",409);
+   return json({status});
+  }
+  const previous=await env.DB.prepare("SELECT status,edit_hash FROM reviews WHERE id=? AND work=?").bind(c.id,c.work).first();
+  if(previous)return previous.edit_hash===own?json({status:previous.status}):err("Не удалось сохранить этот комментарий. Обновите страницу и попробуйте снова.",409);
+  if(parent&&!await env.DB.prepare("SELECT id FROM reviews WHERE id=? AND work=? AND status='approved' AND parent_id IS NULL").bind(parent,c.work).first())return err("Исходный комментарий больше не опубликован.",404);
+  const status=await moderation(c,env),created=new Date().toISOString();
+  const fields=[c.id,c.work,c.name,c.body,c.rating,status,created,parent,own];
+  await env.DB.prepare("INSERT INTO reviews(id,work,name,body,rating,status,created_at,parent_id,edit_hash) SELECT ?,?,?,?,?,?,?,?,? WHERE (? IS NULL OR EXISTS (SELECT 1 FROM reviews WHERE id=? AND work=? AND status='approved' AND parent_id IS NULL)) ON CONFLICT(id) DO NOTHING").bind(...fields,parent,parent,c.work).run();
+  const stored=await env.DB.prepare("SELECT status,edit_hash FROM reviews WHERE id=? AND work=?").bind(c.id,c.work).first();
+  if(!stored||stored.edit_hash!==own)return err("Не удалось сохранить этот комментарий. Возможно, обсуждение изменилось.",409);
+  return json({status:stored.status},202);
+ }
+if(path==="/api/admin"&&method==="GET"){if(!await isAdmin())return err("Вход разрешён только владельцу кабинета через Google",401);const s=u.searchParams.get("status");if(!["all","pending","approved","rejected"].includes(s))return err("Неверный статус");const read=parent=>{const q=env.DB.prepare("SELECT id,work,name,body,rating,status,reply,created_at"+(parent?",parent_id":"")+" FROM reviews"+(s==="all"?"":" WHERE status=?")+" ORDER BY created_at DESC LIMIT 100");return (s==="all"?q:q.bind(s)).all()};let r;try{r=await read(true)}catch(e){if(!missingThreadSchema(e))throw e;r=await read(false)}return json({reviews:r.results||[]})}
 if(path==="/api/moderate"&&method==="POST"){if(request.headers.get("Origin")!==u.origin||!await isAdmin())return err("Нет доступа",403);let v;try{v=await body()}catch{return err("Неверный формат")}if(!v||typeof v!=="object")return err("Неверный формат");const reply=clean(v.reply,1500),id=clean(v.id,36);if(!/^[a-f0-9-]{36}$/i.test(id)||!["approve","reject"].includes(v.action)||reply.length>1500)return err("Неверные данные");const r=await env.DB.prepare("UPDATE reviews SET status=?,reply=?,moderated_at=? WHERE id=?").bind(v.action==="approve"?"approved":"rejected",reply,new Date().toISOString(),id).run();if(!r.meta?.changes)return err("Отзыв не найден",404);return json({ok:true})}
 return err("Не найдено",404)
 }catch{return err("Сервис временно недоступен. Попробуйте позже.",503)}
