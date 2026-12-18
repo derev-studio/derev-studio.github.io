@@ -9,6 +9,7 @@ const old=crypto.randomUUID(),work="sovet-direktorov.html",other="my-fair-lady.h
 db.exec("CREATE TABLE reviews(id TEXT PRIMARY KEY,work TEXT NOT NULL,name TEXT NOT NULL,body TEXT NOT NULL,rating INTEGER NOT NULL,status TEXT NOT NULL,reply TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,moderated_at TEXT)");
 db.prepare("INSERT INTO reviews (id,work,name,body,rating,status,reply,created_at) VALUES (?,?,?,?,?,?,?,?)").run(old,work,"Прежний читатель","Прежний отзыв",3,"approved","Ответ автора","2026-01-01");
 const migrate=()=>db.exec(readFileSync(new URL("./migrations/001-reader-threads.sql",import.meta.url),"utf8"));
+const erase=()=>db.exec(readFileSync(new URL("./migrations/002-reader-removal.sql",import.meta.url),"utf8"));
 const order=()=>assert.deepEqual(fresh.prepare("PRAGMA table_info(reviews)").all().map(x=>x.name),db.prepare("PRAGMA table_info(reviews)").all().map(x=>x.name));
 const fresh=new DatabaseSync(":memory:");
 fresh.exec(readFileSync(new URL("./schema.sql",import.meta.url),"utf8"));
@@ -34,7 +35,7 @@ const edit=(p,body,extra={})=>({work,id:p.id,proof:p.proof,op:"edit",revision:0,
 let checks=0;
 const check=async(p,status,value)=>{const r=await p;const data=await r.json();assert.equal(r.status,status,JSON.stringify(data));if(value)assert.equal(data.status,value);checks++;return data};
 const legacy=await get();assert.equal(legacy.threadsEnabled,false);assert.equal(legacy.reviews[0].body,"Прежний отзыв");
-migrate();order();
+migrate();erase();order();
 const html=await worker.fetch(new Request(origin+"/widget?work="+work),env);
 assert.equal(html.status,200);assert.match(await html.text(),/id="open-discussion"/);
 const js=await worker.fetch(new Request(origin+"/widget.js"),env);const script=await js.text();assert.doesNotThrow(()=>new Function(script));assert.match(script,/turnstile\.render/);
@@ -70,4 +71,13 @@ assert.equal((await get()).reviews.some(r=>r.id===root.id||r.id===child.id),fals
 await check(post(row({rating:0,parentId:root.id})),404);
 await check(post(edit(child,"Изменение спрятанного ответа.",{revision:1})),404);
 assert.equal((await get(other)).reviews.length,0);
+const rr=row(), reply=row({rating:0,parentId:rr.id});verdict="ALLOW";await check(post(rr),202,"approved");await check(post(reply),202,"approved");
+const remove=(p,extra={})=>({...edit(p,""),op:"delete",...extra});
+await check(post(remove(rr,{proof:key()})),403);
+challenge=false;await check(post(remove(rr)),403);challenge=true;
+await check(post(remove(rr)),200,"deleted");await check(post(remove(rr)),200,"deleted");
+const tomb=(await get()).reviews.find(c=>c.id===rr.id);assert.equal(tomb.body,"");assert.equal(tomb.rating,0);assert.equal(tomb.replies[0].id,reply.id);
+assert.equal(db.prepare("SELECT body,rating FROM reviews WHERE id=?").get(rr.id).rating,5);
+await check(post(row({rating:0,parentId:rr.id})),404);
+await check(post(remove(reply)),200,"deleted");assert.equal((await get()).reviews.find(c=>c.id===rr.id).replies.length,0);
 console.log("OK: "+checks+" mutation checks, plus migration, public read, and widget checks");
