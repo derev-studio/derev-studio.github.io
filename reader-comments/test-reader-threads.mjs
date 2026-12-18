@@ -85,6 +85,9 @@ db.prepare("INSERT INTO reviews (id,work,name,body,rating,status,created_at) VAL
 assert.equal((await get(general)).reviews.length,0);
 assert.equal(db.prepare("SELECT id FROM reviews WHERE id=?").get(fixture).id,fixture);
 const officialHTML=await (await worker.fetch(new Request(origin+"/widget?work="+general),env)).text();
+assert.doesNotMatch(officialHTML,/open-discussion|target="_blank"/);
+const css=await (await worker.fetch(new Request(origin+"/style.css"),env)).text();
+assert.match(css,/#submit\{display:inline-block;min-height:44px;min-width:120px;font-size:16px;opacity:1;color:#0a1525\}/);
 assert.match(officialHTML,/id="opinion-label".*Напишите ваше мнение/);
 assert.match(officialHTML,/id="name-field" hidden/);assert.match(officialHTML,/id="rating-field" hidden/);
 await check(post(row({work:general,rating:0,parentId:fixture})),404);
