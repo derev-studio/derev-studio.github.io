@@ -137,3 +137,7 @@ https://derev-studio.github.io/derevyashkin-writer/try/try-zakon-dobra-i-dushi.h
 https://derev-studio.github.io/derevyashkin-writer/try/try-zaschita-ot-gipnoza.html
 https://derev-studio.github.io/beit-shean.html
 https://derev-studio.github.io/sovet-direktorov.html
+https://derev-studio.github.io/photo-preview/
+https://derev-studio.github.io/elki-palki/
+https://derev-studio.github.io/cow-site/
+https://derev-studio.github.io/cactus-books/
