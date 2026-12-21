@@ -51,7 +51,16 @@ h2{font-family:Georgia,serif;font-weight:400;font-size:clamp(22px,3vw,30px);marg
 .card .b .btn.read:hover{background:#7fa8d8;color:#111}
 .card .b .btn.ghost{display:block;margin-top:6px;background:transparent;border:1px solid #d8b26a;color:#d8b26a;font-weight:600;font-size:13px;padding:7px 14px;text-decoration:none;text-align:center;border-radius:10px;opacity:.85}
 .card .b .btn.ghost:hover{opacity:1;background:#d8b26a;color:#111}
-</style></head><body>
+</style><!-- Existing DEREV GA4 property: bookstore page views only -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-DMHK1XGDE6"></script>
+<script>
+window.dataLayer=window.dataLayer||[];
+function gtag(){window.dataLayer.push(arguments)}
+gtag('js',new Date());
+gtag('config','G-DMHK1XGDE6',{send_page_view:false,allow_google_signals:false,allow_ad_personalization_signals:false});
+gtag('event','page_view',{send_to:'G-DMHK1XGDE6',page_location:location.origin+location.pathname,page_title:document.title});
+</script>
+</head><body>
 <div id="cart">🛒 Корзина: <b id="c">0</b> · <span id="sum">0 ₪</span>
 <button class="btn" style="display:inline-block;margin-left:8px;padding:4px 10px" onclick="checkout()">Оформить</button></div>
 <div class="wrap">
