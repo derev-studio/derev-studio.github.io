@@ -141,3 +141,4 @@ https://derev-studio.github.io/photo-preview/
 https://derev-studio.github.io/elki-palki/
 https://derev-studio.github.io/cow-site/
 https://derev-studio.github.io/cactus-books/
+https://derev-studio.github.io/galateya.html
