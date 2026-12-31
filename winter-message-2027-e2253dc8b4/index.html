@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><title>Новогоднее видеописьмо</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,sans-serif}*{box-sizing:border-box}body{margin:0;min-height:100svh;background:radial-gradient(ellipse at top,#234a53 0,#102632 46%,#081823 85%);color:#f4efe5;display:grid;place-items:center;padding:20px}.card{width:min(780px,100%);text-align:center;padding:clamp(16px,4vw,38px);border:1px solid #cba45e55;border-radius:28px;background:#10202cdd;box-shadow:0 20px 90px #0007}h1{font-weight:600;font-size:clamp(24px,4vw,38px);margin:0 0 9px;letter-spacing:.02em;color:#f8daa0}p{line-height:1.5;color:#e6e3dc}.meta{font-size:.9rem;letter-spacing:.15em;text-transform:uppercase;color:#c3b7a2}.rule{height:1px;background:linear-gradient(90deg,transparent,#dda95b,transparent);margin:19px 0}.screen{position:relative;min-height:220px;display:grid;place-items:center;border-radius:20px;overflow:hidden;background:#07131c;box-shadow:inset 0 0 0 1px #f5cd8877}video{width:100%;max-height:70svh;display:block;object-fit:contain;background:#07131c}#loading{padding:28px 18px;width:100%;max-width:420px}progress{width:100%;height:14px;accent-color:#e5b15c}button,a.download{border:0;background:linear-gradient(110deg,#ffdb90,#cc9846);color:#1a2a30;border-radius:100px;padding:14px 24px;font:600 16px system-ui;cursor:pointer;display:inline-block;text-decoration:none;margin:12px 6px;box-shadow:0 8px 25px #c99a4544}a.download{background:transparent;border:1px solid #bd994d;color:#f9db9a;box-shadow:none}.small{font-size:14px;color:#c3b7a2}.spark{font-size:35px;color:#eabe79;margin-bottom:8px} [hidden]{display:none!important}@media(max-width:480px){body{padding:9px}.card{padding:16px 12px;border-radius:20px}.screen{min-height:180px}video{max-height:65svh}}
+</style></head><body><main class="card"><div class="meta">31 декабря · 2026</div><div class="spark">✧ ✦ ✧</div><h1>Новогоднее видеописьмо</h1><p>С наступающим Новым годом!</p><div class="rule"></div><div class="screen"><video id="video" controls playsinline preload="metadata" hidden></video><div id="loading"><p id="status">Проверяем ссылку…</p><progress id="progress" value="0" max="100"></progress><p class="small" id="detail">Видео в оригинальном качестве, без перекодирования.</p><button id="retry" hidden>Попробовать ещё раз</button></div></div><div id="actions" hidden><button id="play">▶ Смотреть видеописьмо</button><a class="download" id="download" download="Новогоднее видеописьмо.mp4" hidden>Скачать оригинал</a></div><p class="small">Личный просмотр · 9 минут 2 секунды · оригинальный файл MP4</p><div class="rule"></div><p>Тепла, счастья и добрых чудес в новом году!</p></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const b64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
+const event=(target,name)=>new Promise((resolve,reject)=>{target.addEventListener(name,resolve,{once:true});target.addEventListener('error',reject,{once:true});});
+async function load(){
+  $('retry').hidden=true;$('progress').value=0;$('status').textContent='Загружаем оригинальное видео…';
+  try{
+    const secret=location.hash.slice(1);if(!/^[A-Za-z0-9_-]{43}$/.test(secret))throw Error('Нужна полная личная ссылка, которую вам прислали.');
+    const key=await crypto.subtle.importKey('raw',b64(secret),'AES-GCM',false,['decrypt']);
+    const r=await fetch('media.json',{cache:'no-cache'});if(!r.ok)throw Error('Не удалось открыть видеописьмо.');
+    const m=await r.json(),chunks=new Array(m.parts.length),v=$('video');let done=0,sb=null,ms=null;
+    function reveal(){ $('loading').hidden=true;v.hidden=false;$('actions').hidden=false;}
+    function blobPlayback(){let blob=new Blob(chunks,{type:'video/mp4'});if(blob.size!==m.size)throw Error('Неполный файл.');const url=URL.createObjectURL(blob);$('download').href=url;$('download').hidden=false;if(!sb){v.src=url;reveal();}}
+    if(window.MediaSource&&MediaSource.isTypeSupported(m.codec)){
+      try{ms=new MediaSource();v.src=URL.createObjectURL(ms);await event(ms,'sourceopen');sb=ms.addSourceBuffer(m.codec);}catch(e){sb=null;ms=null;}
+    }
+    const loadPart=async (i)=>{const part=m.parts[i],resp=await fetch(part.name);if(!resp.ok)throw Error('Загрузка прервалась.');const data=new Uint8Array(await resp.arrayBuffer());const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12)},key,data.subarray(12));if(plain.byteLength!==part.size)throw Error('Неполная загрузка.');chunks[i]=plain;done+=plain.byteLength;$('progress').value=done/m.size*100;$('status').textContent='Загружаем оригинал: '+Math.round(done/m.size*100)+'%';$('detail').textContent=(done/1048576).toFixed(0)+' из '+(m.size/1048576).toFixed(0)+' МБ';return plain;};
+    let queued=loadPart(0);
+    for(let i=0;i<m.parts.length;i++){
+      const plain=await queued;if(i+1<m.parts.length)queued=loadPart(i+1);
+      if(sb){try{const wait=event(sb,'updateend');sb.appendBuffer(plain);await wait;if(i===0)reveal();}catch(e){sb=null;ms=null;v.removeAttribute('src');v.load();v.hidden=true;$('loading').hidden=false;$('actions').hidden=true;}}
+    }
+    if(sb&&ms.readyState==='open')ms.endOfStream();blobPlayback();
+  }catch(err){$('loading').hidden=false;$('status').textContent='Не удалось открыть видео';$('detail').textContent=err.message;$('retry').hidden=false;}
+}
+$('play').addEventListener('click',()=>{$('video').play().catch(()=>{});});$('retry').onclick=()=>location.reload();load();
+</script></body></html>
