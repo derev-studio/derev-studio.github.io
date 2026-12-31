@@ -1,0 +1,1 @@
+Protected holiday video player assets. Encrypted media requires the complete private viewing link.
